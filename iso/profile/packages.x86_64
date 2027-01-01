@@ -1,0 +1,26 @@
+# Live system: a vehicle for the installer, not a product.
+base
+linux
+linux-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+mkinitcpio-archiso
+# installer runtime (see internal/checks RequiredTools)
+cryptsetup
+dosfstools
+e2fsprogs
+efibootmgr
+gptfdisk
+openssl
+podman
+shadow
+skopeo
+tpm2-tss
+util-linux
+# rescue / debug shell
+bash
+less
+nano
+pciutils
+usbutils

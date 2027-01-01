@@ -64,3 +64,25 @@ fristad-installer --dry-run --embedded ./some-dir-with-manifest.json
 Root, UEFI, live-medium and tool checks downgrade to warnings. Disks are read with `lsblk`, but no command from the plan runs. The plan is printed when the TUI exits.
 
 `--log` (default `/run/fristad/installer.log`, mode 0600) records commands and stderr, never secrets.
+
+## Building the ISO
+
+```sh
+sudo iso/build-iso.sh \
+  workstation:stable=ghcr.io/omasuites/fristad@sha256:<64 hex digest>
+```
+
+Requires an Arch host (`archiso`, `skopeo`, `go`, `libisoburn`). The `iso` workflow does the same in an Arch container via manual dispatch.
+
+- Every image must be pinned by digest. Tags are refused.
+- Images must be single-platform (linux/amd64) manifests, so the digest survives the offline import. The script refuses multi-platform indexes.
+- `fristad-manifest` compares each archive's OCI index digest to the pinned digest and writes `manifest.json`. A mismatch fails the build.
+- Archives and `manifest.json` are added to the ISO filesystem at `/fristad/images` (outside the squashfs), which the live system sees at `/run/archiso/bootmnt/fristad/images`.
+- The version is `YYYYMMDD-<12 hex of a hash over the embedded digests>`. `fristad-<version>.manifest.json` beside the ISO lists the full digests.
+- Output: `fristad-<version>.iso`, `.iso.sha256`, `.manifest.json`.
+
+### Live medium
+
+`iso/profile` is a minimal archiso profile (UEFI only, no desktop, no network services). tty1 autologins as root and runs `fristad-session`, which starts the installer and, when it exits, prints a banner and opens a rescue shell. Root has no password. The live system persists nothing.
+
+**Not yet proven:** this profile and script have not been run to a booted ISO. `mkarchiso` needs an Arch host, and the boot-mode names, `xorriso -boot_image any replay` step and the `/run/archiso/bootmnt` path are from documentation. The VM e2e (#14) is where they get proven.

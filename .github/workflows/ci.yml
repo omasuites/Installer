@@ -18,3 +18,9 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./...
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck iso/build-iso.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/fristad-session
