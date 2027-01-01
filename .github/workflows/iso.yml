@@ -1,0 +1,31 @@
+name: iso
+# Builds the installer ISO from digest-pinned images. Never from floating tags.
+on:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: 'Space-separated specs: variant:channel=ghcr.io/org/repo@sha256:<digest>'
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - name: Install build tools
+        run: pacman -Syu --noconfirm archiso skopeo go libisoburn git
+      - uses: actions/checkout@v4
+      - name: Build ISO
+        env:
+          IMAGES: ${{ inputs.images }}
+        run: |
+          # shellcheck disable=SC2086
+          iso/build-iso.sh $IMAGES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iso
+          path: out/*
+          if-no-files-found: error

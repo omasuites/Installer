@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Run the installer once. Leaving it drops to a rescue shell with a banner,
+# never to a dead end.
+/usr/local/bin/fristad-installer
+status=$?
+clear
+cat <<BANNER
+Fristad live medium: rescue shell (installer exited with status $status).
+
+  fristad-installer      run the installer again
+  /run/fristad/installer.log   log of the last install attempt (no secrets)
+  reboot / poweroff
+
+This is a temporary live system. Nothing here is saved.
+BANNER
+exec /bin/bash -l
