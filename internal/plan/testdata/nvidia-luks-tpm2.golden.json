@@ -1,0 +1,257 @@
+{
+  "steps": [
+    {
+      "id": "verify-image",
+      "description": "Verify embedded image checksum",
+      "internal": "verify-image"
+    },
+    {
+      "id": "wipe",
+      "description": "Wipe existing signatures on /dev/nvme0n1",
+      "destructive": true,
+      "argv": [
+        "wipefs",
+        "--all",
+        "--force",
+        "/dev/nvme0n1"
+      ]
+    },
+    {
+      "id": "zap",
+      "description": "Destroy existing partition tables on /dev/nvme0n1",
+      "destructive": true,
+      "argv": [
+        "sgdisk",
+        "--zap-all",
+        "/dev/nvme0n1"
+      ]
+    },
+    {
+      "id": "partition",
+      "description": "Create GPT: 2 GiB ESP + root",
+      "destructive": true,
+      "argv": [
+        "sgdisk",
+        "--new=1:0:+2G",
+        "--typecode=1:C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+        "--change-name=1:ESP",
+        "--new=2:0:0",
+        "--typecode=2:4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",
+        "--change-name=2:root",
+        "/dev/nvme0n1"
+      ]
+    },
+    {
+      "id": "settle",
+      "description": "Wait for partition devices",
+      "argv": [
+        "udevadm",
+        "settle",
+        "--timeout=30"
+      ]
+    },
+    {
+      "id": "luks-format",
+      "description": "Create LUKS2 container on /dev/nvme0n1p2",
+      "destructive": true,
+      "argv": [
+        "cryptsetup",
+        "luksFormat",
+        "--type=luks2",
+        "--batch-mode",
+        "--key-file=-",
+        "/dev/nvme0n1p2"
+      ],
+      "stdin_secret": "luks-passphrase"
+    },
+    {
+      "id": "luks-open",
+      "description": "Unlock LUKS container",
+      "argv": [
+        "cryptsetup",
+        "open",
+        "--key-file=-",
+        "/dev/nvme0n1p2",
+        "fristad-root"
+      ],
+      "stdin_secret": "luks-passphrase"
+    },
+    {
+      "id": "mkfs-esp",
+      "description": "Format ESP",
+      "destructive": true,
+      "argv": [
+        "mkfs.fat",
+        "-F",
+        "32",
+        "-n",
+        "ESP",
+        "/dev/nvme0n1p1"
+      ]
+    },
+    {
+      "id": "mkfs-root",
+      "description": "Format root (ext4, verity)",
+      "destructive": true,
+      "argv": [
+        "mkfs.ext4",
+        "-F",
+        "-O",
+        "verity",
+        "-L",
+        "root",
+        "/dev/mapper/fristad-root"
+      ]
+    },
+    {
+      "id": "mount-root",
+      "description": "Mount root",
+      "argv": [
+        "sh",
+        "-c",
+        "mkdir -p \"$0\" \u0026\u0026 mount \"$1\" \"$0\"",
+        "/run/fristad/target",
+        "/dev/mapper/fristad-root"
+      ]
+    },
+    {
+      "id": "mount-esp",
+      "description": "Mount ESP",
+      "argv": [
+        "sh",
+        "-c",
+        "mkdir -p \"$0/boot\" \u0026\u0026 mount \"$1\" \"$0/boot\"",
+        "/run/fristad/target",
+        "/dev/nvme0n1p1"
+      ]
+    },
+    {
+      "id": "import-image",
+      "description": "Import embedded image into local storage (digest preserved)",
+      "argv": [
+        "skopeo",
+        "copy",
+        "--preserve-digests",
+        "oci-archive:/run/iso/images/nvidia-stable.oci.tar",
+        "containers-storage:ghcr.io/omasuites/fristad-nvidia:stable"
+      ]
+    },
+    {
+      "id": "bootc-install",
+      "description": "Install image with bootc (composefs, systemd-boot)",
+      "argv": [
+        "podman",
+        "run",
+        "--rm",
+        "--privileged",
+        "--pid=host",
+        "--security-opt",
+        "label=type:unconfined_t",
+        "-v",
+        "/dev:/dev",
+        "-v",
+        "/var/lib/containers:/var/lib/containers",
+        "-v",
+        "/run/fristad/target:/target",
+        "--network=none",
+        "ghcr.io/omasuites/fristad-nvidia:stable",
+        "bootc",
+        "install",
+        "to-filesystem",
+        "--composefs-backend",
+        "--bootloader",
+        "systemd",
+        "--target-imgref",
+        "ghcr.io/omasuites/fristad-nvidia:stable",
+        "--skip-fetch-check",
+        "/target"
+      ]
+    },
+    {
+      "id": "identity-system",
+      "description": "Set hostname, locale, timezone, keymap",
+      "argv": [
+        "systemd-firstboot",
+        "--root=/run/fristad/target",
+        "--force",
+        "--hostname=fristad",
+        "--locale=en_US.UTF-8",
+        "--timezone=Europe/London",
+        "--keymap=us"
+      ]
+    },
+    {
+      "id": "identity-user",
+      "description": "Create user edward (wheel)",
+      "argv": [
+        "useradd",
+        "--root",
+        "/run/fristad/target",
+        "--create-home",
+        "--groups",
+        "wheel",
+        "--shell",
+        "/bin/bash",
+        "edward"
+      ]
+    },
+    {
+      "id": "identity-password",
+      "description": "Set password for edward",
+      "argv": [
+        "chpasswd",
+        "--root",
+        "/run/fristad/target",
+        "--encrypted"
+      ],
+      "stdin_secret": "chpasswd-line"
+    },
+    {
+      "id": "first-login-marker",
+      "description": "Leave first-login handoff marker",
+      "internal": "write-file",
+      "file": {
+        "path": "/run/fristad/target/etc/fristad/first-login.pending",
+        "mode": 420,
+        "content": "user=edward\n"
+      }
+    },
+    {
+      "id": "tpm2-enroll",
+      "description": "Enroll TPM2 unlock (PCR 7)",
+      "argv": [
+        "systemd-cryptenroll",
+        "--unlock-key-file=/dev/stdin",
+        "--tpm2-device=auto",
+        "--tpm2-pcrs=7",
+        "/dev/nvme0n1p2"
+      ],
+      "stdin_secret": "luks-passphrase"
+    },
+    {
+      "id": "unmount",
+      "description": "Unmount target",
+      "argv": [
+        "umount",
+        "--recursive",
+        "/run/fristad/target"
+      ]
+    },
+    {
+      "id": "luks-close",
+      "description": "Lock LUKS container",
+      "argv": [
+        "cryptsetup",
+        "close",
+        "fristad-root"
+      ]
+    },
+    {
+      "id": "sync",
+      "description": "Flush writes",
+      "argv": [
+        "sync"
+      ]
+    }
+  ]
+}
