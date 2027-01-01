@@ -9,3 +9,5 @@ Go + Bubble Tea installer for a live ISO that installs an embedded composefs boo
 go test ./...
 go build ./cmd/fristad-installer
 ```
+
+Dependencies (Go modules and GitHub Actions) are updated by [Renovate](https://docs.renovatebot.com/); see `renovate.json`.
