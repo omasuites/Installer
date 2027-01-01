@@ -43,3 +43,24 @@ These were written from documentation and have not run against a real image:
 - `containers-storage:` as the offline source (issue #2 P0 flags conflicting field reports).
 - PCR 7 for TPM2 enrollment, and whether `systemd-cryptenroll` accepts `--unlock-key-file=/dev/stdin`.
 - The 32 GiB minimum disk size.
+
+## TUI flow
+
+`fristad-installer` walks: checks, choices (one question per screen), summary with typed `ERASE`, progress, done.
+
+- Keys: enter next, esc back (until confirmation), up/down to pick. Ctrl+C quits before confirmation and is ignored while installing.
+- Checks block with a plain-language reason: UEFI, root, live medium, embedded manifest, required tools, candidate disks. TPM2 only warns. Network is not checked.
+- Disks: whole disks at or above the minimum size. Any disk holding a live mount (`/`, `/run/archiso/*`) is excluded and listed with the reason.
+- Embedded images are verified in the background while you answer questions. A mismatch blocks the confirmation page, and the executor verifies again as its first step.
+- Passwords and the LUKS passphrase are masked, kept in memory, cleared from the model when the install starts, and never logged.
+- On failure the page shows the failing step and the log tail, the executor unmounts and closes LUKS best-effort, and the only action is to exit.
+
+### Dry run
+
+```sh
+fristad-installer --dry-run --embedded ./some-dir-with-manifest.json
+```
+
+Root, UEFI, live-medium and tool checks downgrade to warnings. Disks are read with `lsblk`, but no command from the plan runs. The plan is printed when the TUI exits.
+
+`--log` (default `/run/fristad/installer.log`, mode 0600) records commands and stderr, never secrets.
